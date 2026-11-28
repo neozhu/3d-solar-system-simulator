@@ -8,6 +8,11 @@ const InfoPanel: React.FC = () => {
   const selectedPlanetId = useSimulationStore(state => state.selectedPlanetId);
   const setSelectedPlanetId = useSimulationStore(state => state.setSelectedPlanetId);
   
+  const demo = useSimulationStore(state => state.demo?.kind);
+  const slow = useSimulationStore(state => state.demo?.slow);
+  const paused = useSimulationStore(state => state.isPaused);
+  const { startDemo, exitDemo, togglePause, toggleSlowMotion } = useSimulationStore.getState();
+
   // Search body across all data including sub-satellites
   const planet = useMemo<PlanetData | undefined>(() => {
     if (!selectedPlanetId) return undefined;
@@ -59,6 +64,36 @@ const InfoPanel: React.FC = () => {
               {planet.description}
             </p>
             
+            {(demo || ['earth', 'sun', 'jupiter'].includes(planet.id)) && (
+              <section className="rounded-xl border border-cyan-300/20 bg-cyan-300/5 p-3">
+                <h3 className="text-xs font-semibold text-cyan-200 mb-2">Phenomena · illustrative demos</h3>
+                {demo ? (
+                  <>
+                    <p className="text-xs text-white/80 leading-relaxed mb-3">
+                      {demo === 'wave' && "Compare the particles with the resting circle. A passing gravitational wave stretches one axis while squeezing the other. Displacement is exaggerated."}
+                      {demo === 'transit' && "Watch Io cross the sunlit disk. Its shadow follows on Jupiter’s clouds."}
+                      {demo === 'meteors' && "Look for short streaks skimming Earth's night-side atmosphere."}
+                      {demo === 'aurora' && (planet.id === 'sun'
+                        ? "Watch the eruption at the solar limb. The camera will follow its effect to Earth."
+                        : "After the solar disturbance, the auroral ovals brighten and expand toward lower latitudes.")}
+                    </p>
+                    <div className="flex gap-3 text-xs">
+                      <button onClick={togglePause}>{paused ? 'Resume demo' : 'Pause demo'}</button>
+                      {demo === 'wave' && <button aria-pressed={!!slow} onClick={toggleSlowMotion}>{slow ? 'Normal speed' : 'Slow motion · ¼×'}</button>}
+                      <button onClick={exitDemo}>Exit demo</button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {planet.id === 'jupiter' && <button onClick={() => startDemo('transit')}>Watch Io’s shadow →</button>}
+                    {planet.id === 'earth' && <button onClick={() => startDemo('meteors')}>Meteor shower →</button>}
+                    {planet.id === 'earth' && <button onClick={() => startDemo('wave')}>Gravitational wave →</button>}
+                    {planet.id !== 'jupiter' && <button onClick={() => startDemo('aurora')}>Solar storm &amp; aurora →</button>}
+                  </div>
+                )}
+              </section>
+            )}
+
             <div className="flex flex-col gap-1.5 mt-1">
               <StatRow label="Mean Radius" value={`${planet.radiusKm.toLocaleString()} km`} />
               {planet.distanceFromSunAU > 0 && (

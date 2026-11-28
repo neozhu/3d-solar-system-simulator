@@ -25,8 +25,6 @@ const SolarSystemScene: React.FC = () => {
       <SpaceBackground />
 
       <Suspense fallback={null}>
-        <CameraDirector />
-        
         {/* Spacetime Gravitational Curvature & Potential Grid */}
         <SpacetimeGrid />
 
@@ -43,6 +41,8 @@ const SolarSystemScene: React.FC = () => {
           }
           return <PlanetMesh key={body.id} data={body} />;
         })}
+
+        <CameraDirector />
 
         {/* Cinematic Post Processing */}
         <EffectComposer enableNormalPass={false} multisampling={4}>

@@ -108,6 +108,7 @@ void main() {
 
 const coronaFragmentShader = `
 uniform float time;
+uniform float uStorm;
 varying vec2 vUv;
 
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -160,7 +161,10 @@ void main() {
   vec2 cmeCenter2 = vec2(cos(cmeAngle2), sin(cmeAngle2)) * cmeRadius2;
   float cmeBlob2 = smoothstep(cmeSize2, cmeSize2 * 0.3, length(uv - cmeCenter2)) * (1.0 - cmePhase2);
 
-  float cmeTotal = cmeBlob1 + cmeBlob2;
+  // An expanding luminous arc marks the launch in the guided solar storm sequence.
+  float arc = exp(-pow(abs(d - 0.22 - 0.035 * uStorm) / 0.012, 2.0))
+            * exp(-pow(abs(angle - 0.7) / 0.42, 2.0));
+  float cmeTotal = cmeBlob1 + cmeBlob2 + arc * smoothstep(2.0, 3.0, uStorm);
   
   // Wisps
   float wisps = fbm(vec2(angle * 6.0 - time * 0.2, d * 15.0 + time * 0.1)) * 0.25;
@@ -191,7 +195,7 @@ const SunMesh: React.FC<SunMeshProps> = ({ data }) => {
   const surfaceMaterialRef = useRef<THREE.ShaderMaterial>(null);
   
   const scaledRadius = getScaledRadius(data.radiusKm, data.id);
-  const showLabels = useSimulationStore(state => state.showLabels);
+  const showLabels = useSimulationStore(state => state.showLabels && (!state.demo || state.selectedPlanetId === 'sun'));
   const isSelected = useSimulationStore(state => state.selectedPlanetId === data.id);
   const setSelectedPlanetId = useSimulationStore(state => state.setSelectedPlanetId);
 
@@ -228,6 +232,7 @@ const SunMesh: React.FC<SunMeshProps> = ({ data }) => {
   const coronaMaterial = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       time: { value: 0 },
+      uStorm: { value: 0 },
     },
     vertexShader: coronaVertexShader,
     fragmentShader: coronaFragmentShader,
@@ -242,7 +247,9 @@ const SunMesh: React.FC<SunMeshProps> = ({ data }) => {
       meshRef.current.rotation.y = calculateRotationAngle(data.rotationPeriodDays, timeElapsedDays);
       meshRef.current.rotation.z = THREE.MathUtils.degToRad(data.axialTiltDegrees);
     }
-    const elapsed = state.clock.elapsedTime;
+    const demo = useSimulationStore.getState().demo;
+    const elapsed = demo ? demo.seconds : state.clock.elapsedTime;
+    coronaMaterial.uniforms.uStorm.value = demo?.kind === 'aurora' ? Math.min(7, elapsed) : 0;
     coronaMaterial.uniforms.time.value = elapsed;
     if (surfaceMaterialRef.current) {
       surfaceMaterialRef.current.uniforms.uTime.value = elapsed;
@@ -251,7 +258,7 @@ const SunMesh: React.FC<SunMeshProps> = ({ data }) => {
 
   const handleClick = (e: any) => {
     e.stopPropagation();
-    setSelectedPlanetId(data.id);
+    if (e.delta <= 4) setSelectedPlanetId(data.id);
   };
 
   return (

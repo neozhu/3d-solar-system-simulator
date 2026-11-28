@@ -117,7 +117,7 @@ const ControlPanel: React.FC = () => {
         <button 
           onClick={toggleGravityGrid}
           className={`flex flex-col gap-1 items-center justify-center p-2 rounded-xl text-[10px] font-semibold transition-colors ${showGravityGrid ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40' : 'hover:bg-white/5 text-white/40'}`}
-          title="Toggle Spacetime Gravity Fabric Grid"
+          title="Show gravity wells · select Earth for the Earth–Moon view"
         >
           <Grid size={13} /> Gravity
         </button>
@@ -156,7 +156,7 @@ const ControlPanel: React.FC = () => {
         <div className="flex flex-col gap-1.5 pt-1 px-1 bg-white/[0.03] rounded-xl p-2 border border-white/5">
           <div className="flex items-center justify-between text-[11px]">
             <span className="flex items-center gap-1.5 text-cyan-300/80 font-medium">
-              <Sliders size={11} /> Spacetime Warp
+              <Sliders size={11} /> Well depth
             </span>
             <span className="font-mono text-white/80">{gravityGridIntensity.toFixed(1)}x</span>
           </div>
@@ -165,6 +165,7 @@ const ControlPanel: React.FC = () => {
             min="0.2" 
             max="2.5" 
             step="0.1"
+            aria-label="Well depth"
             value={gravityGridIntensity}
             onChange={(e) => setGravityGridIntensity(parseFloat(e.target.value))}
             className="w-full h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-cyan-400"

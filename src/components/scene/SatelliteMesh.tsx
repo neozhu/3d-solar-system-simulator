@@ -21,6 +21,8 @@ const SatelliteMesh: React.FC<SatelliteMeshProps> = ({ data, parent }) => {
   const selectedPlanetId = useSimulationStore(state => state.selectedPlanetId);
   const setSelectedPlanetId = useSimulationStore(state => state.setSelectedPlanetId);
   
+  const showLunarWell = useSimulationStore(state => data.id === 'moon' &&
+    state.selectedPlanetId === 'earth' && state.showGravityGrid && !state.demo && !state.isTourActive);
   const isSelected = selectedPlanetId === data.id;
   const showLocalOrbit = showOrbits && (isSelected || selectedPlanetId === parent.id);
 
@@ -77,7 +79,7 @@ const SatelliteMesh: React.FC<SatelliteMeshProps> = ({ data, parent }) => {
 
   const handleClick = (e: any) => {
     e.stopPropagation();
-    setSelectedPlanetId(data.id);
+    if (e.delta <= 4) setSelectedPlanetId(data.id);
   };
 
   return (
@@ -124,7 +126,7 @@ const SatelliteMesh: React.FC<SatelliteMeshProps> = ({ data, parent }) => {
           </group>
 
           {/* Label for Moons if selected or hovered */}
-          {showLabels && isSelected && (
+          {showLabels && (isSelected || showLunarWell) && (
             <Html position={[0, -scaledRadius * 2.0, 0]} center zIndexRange={[100, 0]}>
               <div 
                 className="text-xs font-semibold text-white/90 pointer-events-none"

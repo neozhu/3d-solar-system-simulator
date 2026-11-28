@@ -130,7 +130,7 @@ const CometMesh: React.FC<CometMeshProps> = ({ data }) => {
 
   const handleClick = (e: any) => {
     e.stopPropagation();
-    setSelectedPlanetId(data.id);
+    if (e.delta <= 4) setSelectedPlanetId(data.id);
   };
 
   return (

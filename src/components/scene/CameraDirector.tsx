@@ -71,15 +71,17 @@ interface TourState {
 // Larger bodies → camera further away. A 30° elevation angle
 // gives a pleasing "three-quarter-view" perspective.
 // ============================================================
-function getIdealOffset(scaledRadius: number): THREE.Vector3 {
-  const distance = Math.max(scaledRadius * 6, 10);
-  const elevation = Math.PI / 6; // 30°
+function getIdealOffset(radius: number, planetPos: THREE.Vector3 | null, aspect: number): THREE.Vector3 {
+  // View the illuminated hemisphere at an angle so the terminator remains visible.
+  const direction = planetPos
+    ? new THREE.Vector3(-planetPos.x, 0, -planetPos.z)
+    : new THREE.Vector3();
+  if (direction.lengthSq() === 0) direction.set(0, 0, 1);
+  direction.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 5);
+  direction.y = Math.tan(Math.PI / 6);
 
-  return new THREE.Vector3(
-    distance * Math.cos(elevation) * 0.8,
-    distance * Math.sin(elevation),
-    distance * Math.cos(elevation) * 0.6,
-  );
+  const distance = Math.max(radius * 6 / Math.min(1, aspect), 2);
+  return direction.normalize().multiplyScalar(distance);
 }
 
 // ============================================================
@@ -127,10 +129,14 @@ const CameraDirector: React.FC = () => {
   const breathingTimeRef     = useRef(0);
   const introElapsedRef      = useRef(0);
   const introCurveRef        = useRef<THREE.CatmullRomCurve3 | null>(null);
-  const tourTransitioningRef = useRef(false); // flag: tour-initiated planet change
 
   // --- Store subscriptions ---
   const selectedPlanetId = useSimulationStore(state => state.selectedPlanetId);
+  const demoKind = useSimulationStore(state => state.demo?.kind);
+  const gravity = useSimulationStore(state => state.showGravityGrid);
+  const previousGravity = useRef(gravity);
+  const previousDemo = useRef(demoKind);
+  const pendingFocus = useRef<string | null | undefined>(undefined);
   const isTourActive     = useSimulationStore(state => state.isTourActive);
 
   // ============ Initialize Intro ============
@@ -155,6 +161,8 @@ const CameraDirector: React.FC = () => {
     if (!found) return null;
     const pos = new THREE.Vector3();
     found.getWorldPosition(pos);
+    const state = useSimulationStore.getState();
+    if (planetId === 'earth' && state.showGravityGrid && !state.demo && !state.isTourActive) pos.y -= 1.5;
     return pos;
   }, [scene]);
 
@@ -174,9 +182,32 @@ const CameraDirector: React.FC = () => {
     if (targetPlanetId) {
       const data         = solarSystemData.find(p => p.id === targetPlanetId);
       const scaledRadius = data ? getScaledRadius(data.radiusKm, data.id) : 2;
-      endOffset          = getIdealOffset(scaledRadius);
-
       const planetPos = findPlanetWorldPos(targetPlanetId);
+      const framingRadius = data?.hasRings ? scaledRadius * 2.5 : scaledRadius;
+      endOffset = getIdealOffset(framingRadius, planetPos, (camera as THREE.PerspectiveCamera).aspect);
+      const { demo, showGravityGrid, isTourActive } = useSimulationStore.getState();
+      if (targetPlanetId === 'earth' && showGravityGrid && !demo && !isTourActive) {
+        const moon = findPlanetWorldPos('moon');
+        if (moon && planetPos) {
+          // Start broadside to the pair so the wells do not overlap at ingress.
+          const separation = moon.sub(planetPos);
+          const lateral = new THREE.Vector3(-separation.z, 0, separation.x).normalize();
+          if (lateral.dot(endOffset) < 0) lateral.negate();
+          endOffset.copy(lateral).setY(0.65);
+        }
+        endOffset.normalize().multiplyScalar(18 / Math.min(1, (camera as THREE.PerspectiveCamera).aspect));
+      }
+      if (targetPlanetId === 'earth' && planetPos && demo) {
+        // Look down on the night hemisphere, nearer the magnetic pole for auroras.
+        endOffset.copy(planetPos).setY(0).normalize();
+        if (demo.kind === 'meteors') {
+          endOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+        }
+        endOffset.y = demo.kind === 'aurora' ? 1.6 : 0.38;
+        if (demo.kind === 'wave') endOffset.set(0, 1, 0.04);
+        const distance = demo.kind === 'wave' ? 9.6 : 4.1;
+        endOffset.normalize().multiplyScalar(distance / Math.min(1, (camera as THREE.PerspectiveCamera).aspect));
+      }
       endPos = planetPos
         ? planetPos.clone().add(endOffset)
         : OVERVIEW_POSITION.clone();
@@ -209,14 +240,10 @@ const CameraDirector: React.FC = () => {
   // ============ React to planet selection changes ============
 
   useEffect(() => {
-    if (selectedPlanetId === prevSelectedRef.current) return;
-
-    // If this change was triggered by the tour, skip (tour handles its own transitions)
-    if (tourTransitioningRef.current) {
-      tourTransitioningRef.current = false;
-      prevSelectedRef.current = selectedPlanetId;
-      return;
-    }
+    const reframeGravity = selectedPlanetId === 'earth' && !demoKind && !isTourActive && gravity !== previousGravity.current;
+    previousGravity.current = gravity;
+    if (selectedPlanetId === prevSelectedRef.current && previousDemo.current === demoKind && !reframeGravity) return;
+    previousDemo.current = demoKind;
 
     // User manually changed planet during tour → stop tour
     const tourActive = useSimulationStore.getState().isTourActive;
@@ -226,16 +253,15 @@ const CameraDirector: React.FC = () => {
       if (controlsRef.current) controlsRef.current.enabled = true;
     }
 
-    if (modeRef.current !== 'intro') {
-      startTransition(selectedPlanetId);
-    }
+    // Date presets in a demo can move the target before the next rendered frame.
+    pendingFocus.current = selectedPlanetId;
     prevSelectedRef.current = selectedPlanetId;
-  }, [selectedPlanetId, startTransition]);
+  }, [selectedPlanetId, demoKind, gravity, isTourActive, startTransition]);
 
   // ============ React to tour activation ============
 
   useEffect(() => {
-    if (isTourActive && modeRef.current !== 'intro') {
+    if (isTourActive) {
       const planetIds = solarSystemData.filter(p => p.id !== 'sun').map(p => p.id);
       const firstId   = planetIds[0];
       if (!firstId) return;
@@ -248,9 +274,9 @@ const CameraDirector: React.FC = () => {
         holdDuration: TOUR_INITIAL_HOLD,
       };
 
-      tourTransitioningRef.current = true;
-      useSimulationStore.getState().setSelectedPlanetId(firstId);
+      pendingFocus.current = undefined;
       prevSelectedRef.current = firstId;
+      useSimulationStore.getState().setSelectedPlanetId(firstId);
       startTransition(firstId);
       if (controlsRef.current) controlsRef.current.enabled = false;
     }
@@ -262,6 +288,10 @@ const CameraDirector: React.FC = () => {
     const dt = Math.min(delta, 0.1); // clamp to avoid huge jumps
     useSimulationStore.getState().incrementTime(dt);
 
+    if (pendingFocus.current !== undefined) {
+      startTransition(pendingFocus.current);
+      pendingFocus.current = undefined;
+    }
     const perspCamera = camera as THREE.PerspectiveCamera;
     const mode = modeRef.current;
 
@@ -363,31 +393,15 @@ const CameraDirector: React.FC = () => {
       return;
     }
 
-    // ==================== FOLLOW ====================
-    if (mode === 'follow') {
-      const currentSelected = useSimulationStore.getState().selectedPlanetId;
-      if (currentSelected && controlsRef.current) {
-        const planetPos = findPlanetWorldPos(currentSelected);
-        if (planetPos) {
-          controlsRef.current.target.lerp(planetPos, 0.08);
-        }
-
-        // Camera breathing: subtle multi-axis sinusoidal drift
-        breathingTimeRef.current += dt;
-        const bt        = breathingTimeRef.current;
-        const distance  = camera.position.distanceTo(controlsRef.current.target);
-        // Reduced amplitude by 60% for less distracting shake
-        const amplitude = distance * 0.0004;
-
-        const breathOffset = new THREE.Vector3(
-          Math.sin(bt * 0.95) * amplitude,
-          Math.sin(bt * 1.43) * amplitude * 0.7,
-          Math.sin(bt * 1.17) * amplitude * 0.5,
-        );
-        camera.position.add(breathOffset);
+    if ((mode === 'follow' || mode === 'tour') && controlsRef.current) {
+      const selected = useSimulationStore.getState().selectedPlanetId;
+      const position = selected && findPlanetWorldPos(selected);
+      if (position) {
+        camera.position.add(position.clone().sub(controlsRef.current.target));
+        controlsRef.current.target.copy(position);
         controlsRef.current.update();
       }
-      return;
+      if (mode === 'follow') return;
     }
 
     // ==================== TOUR ====================
@@ -410,31 +424,6 @@ const CameraDirector: React.FC = () => {
       if (tour.phase === 'holding') {
         tour.holdTimer += dt;
 
-        // Breathing + tracking during hold
-        const currentSelected = useSimulationStore.getState().selectedPlanetId;
-        if (currentSelected) {
-          const planetPos = findPlanetWorldPos(currentSelected);
-          if (planetPos && controlsRef.current) {
-            controlsRef.current.target.lerp(planetPos, 0.08);
-          }
-
-          breathingTimeRef.current += dt;
-          const bt        = breathingTimeRef.current;
-          const distance  = camera.position.distanceTo(
-            controlsRef.current?.target || new THREE.Vector3(),
-          );
-          // Reduced amplitude for tour breathing
-          const amplitude = distance * 0.0003;
-
-          camera.position.add(new THREE.Vector3(
-            Math.sin(bt * 0.95) * amplitude,
-            Math.sin(bt * 1.43) * amplitude * 0.7,
-            Math.sin(bt * 1.17) * amplitude * 0.5,
-          ));
-        }
-
-        if (controlsRef.current) controlsRef.current.update();
-
         // Timer expired → advance to next planet
         if (tour.holdTimer >= tour.holdDuration) {
           tour.currentIndex++;
@@ -450,9 +439,8 @@ const CameraDirector: React.FC = () => {
           }
 
           const nextId = tour.planetIds[tour.currentIndex];
-          tourTransitioningRef.current = true;
-          useSimulationStore.getState().setSelectedPlanetId(nextId);
           prevSelectedRef.current = nextId;
+          useSimulationStore.getState().setSelectedPlanetId(nextId);
           startTransition(nextId);
           tour.phase = 'transitioning';
         }

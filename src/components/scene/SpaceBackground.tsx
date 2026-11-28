@@ -182,7 +182,8 @@ void main() {
 
   // ===== MILKY WAY BAND =====
   // 真实的银河系肉眼看是横跨夜空的暗淡发光带，几乎没有色彩（人眼在暗光下对色彩不敏感），类似淡淡的灰白色云雾，带有暗黑的尘埃带。
-  float galacticLat = abs(dir.y);
+  vec3 galacticPole = normalize(vec3(0.30, 0.95, -0.05));
+  float galacticLat = abs(dot(dir, galacticPole));
   float milkyWayWide = exp(-12.0 * galacticLat * galacticLat);
   float milkyWayCore = exp(-35.0 * galacticLat * galacticLat);
 
@@ -193,17 +194,17 @@ void main() {
   // 银晕（非常微弱的偏灰白发光）
   float mwGlowOuter = milkyWayWide * smoothstep(0.0, 0.5, mwNoise1) * 0.05;
   vec3 mwColorOuter = vec3(0.05, 0.05, 0.055); // 极低饱和度的微弱银灰/带点极弱的蓝
-  spaceColor += mwColorOuter * mwGlowOuter;
+  vec3 galacticGlow = mwColorOuter * mwGlowOuter;
 
   // 银河中心核球区（微弱的偏黄/灰白色）
   float mwGlowCore = milkyWayCore * smoothstep(0.0, 0.4, mwNoise1) * 0.08;
   vec3 mwColorCore = vec3(0.09, 0.08, 0.07); // 微弱偏暖的星光混合色
-  spaceColor += mwColorCore * mwGlowCore;
+  galacticGlow += mwColorCore * mwGlowCore;
 
   // 明显的黑色尘埃带 (大裂缝 - Great Rift)
   float dustLane = fbm(dir * 3.5 + vec3(20.0, 10.0, 40.0), 5);
-  float dustMask = milkyWayWide * smoothstep(0.2, 0.6, dustLane) * 0.04;
-  spaceColor = max(spaceColor - dustMask, vec3(0.0));
+  float dustMask = milkyWayWide * smoothstep(-0.12, 0.55, dustLane);
+  spaceColor += galacticGlow * (1.0 - 0.65 * dustMask);
 
   // 银河密集的背景恒星 (由于太密集，往往融合在一起，但也会有部分独立可见)
   float mwStars = starLayer(dir, 180.0, 0.2, 211.0);

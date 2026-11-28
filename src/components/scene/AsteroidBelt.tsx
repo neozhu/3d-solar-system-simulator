@@ -18,7 +18,8 @@ const ASTEROID_COUNT = 2200;
 
 export const AsteroidBelt: React.FC = () => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
-  const showAsteroids = useSimulationStore(state => state.showAsteroids);
+  const materialRef = useRef<THREE.MeshStandardMaterial>(null);
+  const showAsteroids = useSimulationStore(state => state.showAsteroids && !state.demo);
 
   // Generate asteroid orbital parameters once
   const asteroids = useMemo<AsteroidData[]>(() => {
@@ -83,10 +84,19 @@ export const AsteroidBelt: React.FC = () => {
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
   // Frame update to revolve asteroids along their individual orbits
-  useFrame(() => {
-    if (!meshRef.current || !showAsteroids) return;
+  useFrame((_, delta) => {
+    const material = materialRef.current;
+    if (!meshRef.current || !material || !showAsteroids) return;
 
-    const timeDays = useSimulationStore.getState().globalTimeElapsedDays;
+    const { globalTimeElapsedDays: timeDays, selectedPlanetId, showGravityGrid, isTourActive } =
+      useSimulationStore.getState();
+    const localWells = selectedPlanetId === 'earth' && showGravityGrid && !isTourActive;
+    const opacity = THREE.MathUtils.clamp(material.opacity + (localWells ? -1 : 1) * delta / 0.65, 0, 1);
+    material.opacity = opacity;
+    material.transparent = opacity < 1;
+    material.depthWrite = opacity === 1;
+    meshRef.current.visible = opacity > 0;
+    if (!meshRef.current.visible) return;
 
     for (let i = 0; i < ASTEROID_COUNT; i++) {
       const ast = asteroids[i];
@@ -120,6 +130,7 @@ export const AsteroidBelt: React.FC = () => {
       args={[rockGeometry, undefined, ASTEROID_COUNT]}
     >
       <meshStandardMaterial
+        ref={materialRef}
         color="#857b70"
         roughness={0.9}
         metalness={0.1}

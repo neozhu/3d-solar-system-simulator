@@ -14,6 +14,27 @@ A visually striking, physically grounded, production-quality 3D Solar System sim
 - **Interactive Controls**: Fluidly navigate the solar system with intuitive camera handling, orbit tracking, and a comprehensive informational UI.
 - **Modern UI & Animations**: Smooth interactions with framer-motion and modern UI designed with Tailwind CSS.
 
+## Observing astronomical phenomena
+
+Select a body in the scene or the bottom selector, then open a demo in its information panel.
+
+![Simulator views of Io casting a shadow on Jupiter, meteors over Earth, and a polar aurora](docs/phenomena.jpg)
+
+| Select | Choose | What to watch |
+| --- | --- | --- |
+| Jupiter | **Watch Io’s shadow** | The camera approaches Jupiter before Io crosses the sunlit disk. Follow the moon and its shadow across the cloud tops. Each visible surface point is shaded using the current positions of Io and the Sun. |
+| Earth | **Meteor shower** | Short, staggered streaks skim the night-side atmosphere. Drag around the limb to see the curvature of the tracks and how Earth hides those on its far side. |
+| Earth | **Gravitational wave** | Compare the moving ring of test particles with the fixed reference circle. The two perpendicular axes alternately stretch and squeeze. **Slow motion** runs at quarter speed. The strain is exaggerated for visibility. |
+| Sun or Earth | **Solar storm & aurora** | Watch an arc expand from the solar limb. After seven seconds of demo time, the camera moves to Earth, where the polar curtains brighten and spread toward lower latitudes. |
+
+Use **Pause demo** to freeze the event and drag to orbit the target once the camera arrives. **Resume demo** continues playback. **Exit demo** restores the original body, date, speed and playback state. Selecting another body also exits the demo.
+
+These are illustrative sequences. Body sizes, orbital distances, meteor lengths, and the travel time from solar eruption to auroral response use display scales. The simulator’s date is not an eclipse or space-weather forecast.
+
+## Exploring gravity wells
+
+Click **Gravity** in the controls to reveal the solar-system grid. Select **Earth** with Gravity on to frame Earth and the Moon together on a finer local grid. Pause the simulation and drag toward a side view to compare the deep terrestrial well with the shallower lunar well. **Well depth** adjusts the vertical exaggeration. Other planet selections show the solar-system grid again.
+
 ## 🛠️ Technology Stack
 
 - **Core Framework**: React 18, TypeScript, Vite

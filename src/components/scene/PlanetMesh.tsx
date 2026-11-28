@@ -6,6 +6,7 @@ import { PlanetData } from '../../data/solarSystemData';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { getScaledRadius, calculateRotationAngle } from '../../utils/scaling';
 import { calculateKeplerianPosition, generateKeplerianOrbitPoints } from '../../utils/kepler';
+import { Aurora, GravitationalWave, MeteorShower } from './EarthPhenomena';
 import Atmosphere from './Atmosphere';
 import SatelliteMesh from './SatelliteMesh';
 
@@ -33,6 +34,8 @@ uniform sampler2D uDayMap;
 uniform bool uIsEarth;
 uniform vec3 uSunPosition;
 uniform vec3 uTint;
+uniform vec3 uIoCenter;
+uniform float uIoRadius;
 
 varying vec2 vUv;
 varying vec3 vWorldNormal;
@@ -43,41 +46,37 @@ void main() {
   vec3 L = normalize(uSunPosition - vWorldPosition);
 
   float NdotL = dot(N, L);
-  // Smooth day-night terminator
-  float dayFactor = smoothstep(-0.15, 0.2, NdotL);
-  
-  vec4 dayColor = texture2D(uDayMap, vUv) * vec4(uTint, 1.0);
+  vec3 albedo = texture2D(uDayMap, vUv).rgb * uTint;
+  float daylight = max(NdotL, 0.0);
+  vec3 finalColor = albedo * (0.045 + 0.955 * daylight);
 
-  // Night lights for Earth: procedurally generate warm amber urban glow on land masses (where dayColor has land tone)
-  vec3 finalColor;
   if (uIsEarth) {
-    // Land detection (oceans are deep blue, land is greener/browner)
-    float isLand = smoothstep(0.12, 0.35, dayColor.r + dayColor.g - dayColor.b * 0.8);
-    vec3 nightCityLights = vec3(1.0, 0.75, 0.35) * isLand * 0.85;
-    float nightFactor = smoothstep(0.1, -0.25, NdotL);
-    
-    // Ambient space light on night side
-    vec3 ambientNight = dayColor.rgb * 0.04;
-    
-    finalColor = dayColor.rgb * dayFactor + (nightCityLights + ambientNight) * nightFactor;
-  } else {
-    // Standard celestial body with realistic ambient shadow
-    vec3 ambient = dayColor.rgb * 0.05;
-    finalColor = dayColor.rgb * dayFactor + ambient;
+    float land = smoothstep(0.12, 0.35, albedo.r + albedo.g - albedo.b * 0.8);
+    float night = 1.0 - smoothstep(-0.25, 0.05, NdotL);
+    finalColor += vec3(1.0, 0.68, 0.3) * land * night * 0.035;
   }
 
+  if (uIoRadius > 0.0 && NdotL > 0.0) {
+    // The segment from this cloud pixel to the Sun intersects Io during transit.
+    vec3 toIo = uIoCenter - vWorldPosition;
+    float along = dot(toIo, L);
+    float separation = length(toIo - along * L);
+    if (along > 0.0 && along < length(uSunPosition - vWorldPosition)) {
+      finalColor *= mix(0.08, 1.0, smoothstep(uIoRadius * 0.8, uIoRadius, separation));
+    }
+  }
   gl_FragColor = vec4(finalColor, 1.0);
 }
 `;
 
 // Saturn Ring Shader with planet body shadow casting
 const ringVertexShader = `
-varying vec2 vUv;
+
 varying vec3 vWorldPosition;
 varying vec3 vLocalPosition;
 
 void main() {
-  vUv = uv;
+
   vLocalPosition = position;
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
   vWorldPosition = worldPos.xyz;
@@ -91,15 +90,16 @@ uniform vec3 uPlanetCenter;
 uniform float uPlanetRadius;
 uniform vec3 uSunPosition;
 
-varying vec2 vUv;
+
 varying vec3 vWorldPosition;
 varying vec3 vLocalPosition;
 
 void main() {
   // Sample ring texture along radius
-  float r = length(vLocalPosition.xy);
+  float radiusInPlanetRadii = length(vLocalPosition.xy) / uPlanetRadius;
   // Map r to UV (texture spans inner to outer radius)
-  vec4 ringTex = texture2D(uRingTexture, vec2(vUv.x, 0.5));
+  float ringU = clamp((radiusInPlanetRadii - 1.3) / (2.5 - 1.3), 0.0, 1.0);
+  vec4 ringTex = texture2D(uRingTexture, vec2(ringU, 0.5));
   
   // Calculate if this fragment on the ring is in Saturn's cylindrical shadow
   // Sun is at (0,0,0), vector from Sun to Planet:
@@ -113,12 +113,11 @@ void main() {
   float perpDist = length(perpVector);
   
   // In shadow if behind planet (distAlongAxis > 0) and within planet radius
-  float inShadow = (distAlongAxis > 0.0 && perpDist < uPlanetRadius * 1.02) ? 1.0 : 0.0;
-  float shadowFactor = inShadow > 0.5 ? 0.08 : 1.0;
+  float shadow = 1.0 - smoothstep(0.96, 1.04, perpDist / uPlanetRadius);
+  float shadowFactor = distAlongAxis > 0.0 ? mix(1.0, 0.12, shadow) : 1.0;
 
   // Alpha cutout based on ring texture
-  float alpha = ringTex.a > 0.05 ? ringTex.a : ringTex.r;
-  alpha = clamp(alpha * 0.9, 0.0, 1.0);
+  float alpha = ringTex.a * 0.9;
 
   vec3 ringColor = ringTex.rgb * shadowFactor;
 
@@ -136,6 +135,8 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
   const showOrbits = useSimulationStore(state => state.showOrbits);
   const setSelectedPlanetId = useSimulationStore(state => state.setSelectedPlanetId);
   
+  const demoKind = useSimulationStore(state => state.demo?.kind);
+  const io = data.satellites?.find(moon => moon.id === 'io');
   const scaledRadius = getScaledRadius(data.radiusKm, data.id);
   const isSelected = useSimulationStore(state => state.selectedPlanetId === data.id);
 
@@ -185,6 +186,8 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
     fragmentShader: dayNightFragmentShader,
     uniforms: {
       uDayMap: { value: null },
+      uIoCenter: { value: new THREE.Vector3() },
+      uIoRadius: { value: 0 },
       uIsEarth: { value: data.id === 'earth' },
       uSunPosition: { value: new THREE.Vector3(0, 0, 0) },
       uTint: { value: new THREE.Color(data.textureColor ?? '#ffffff') },
@@ -253,7 +256,7 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
 
   const handleClick = (e: any) => {
     e.stopPropagation();
-    setSelectedPlanetId(data.id);
+    if (e.delta <= 4) setSelectedPlanetId(data.id);
   };
 
   const useDayNightShader = !!colorMap;
@@ -277,6 +280,12 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
             onClick={handleClick}
             onPointerOver={() => document.body.style.cursor = 'pointer'}
             onPointerOut={() => document.body.style.cursor = 'default'}
+            onBeforeRender={io ? (_renderer, scene) => {
+              const uniforms = dayNightMaterial.uniforms;
+              const moon = scene.getObjectByName('io');
+              if (moon) moon.getWorldPosition(uniforms.uIoCenter.value);
+              uniforms.uIoRadius.value = moon ? getScaledRadius(io.radiusKm, io.id) : 0;
+            } : undefined}
             name={data.id}
           >
             <sphereGeometry args={[scaledRadius, 64, 64]} />
@@ -290,15 +299,10 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
               />
             )}
 
-            {/* Selection highlight */}
-            {isSelected && (
-              <mesh>
-                <sphereGeometry args={[scaledRadius * 1.12, 32, 32]} />
-                <meshBasicMaterial color="#ffffff" transparent opacity={0.12} side={THREE.BackSide} />
-              </mesh>
-            )}
           </mesh>
           
+          {data.id === 'earth' && demoKind === 'aurora' && <Aurora radius={scaledRadius} />}
+
           {/* Clouds Layer */}
           {cloudsMap && (
             <mesh ref={cloudsRef}>
@@ -335,6 +339,9 @@ const PlanetMesh: React.FC<PlanetMeshProps> = ({ data }) => {
             </mesh>
           )}
         </group>
+
+        {data.id === 'earth' && demoKind === 'wave' && <GravitationalWave radius={scaledRadius} />}
+        {data.id === 'earth' && demoKind === 'meteors' && <MeteorShower radius={scaledRadius} />}
 
         {/* Natural Satellites / Moons */}
         {data.satellites && data.satellites.map(sat => (
